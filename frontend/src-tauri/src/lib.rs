@@ -1,5 +1,7 @@
 mod portal_host;
 mod portal_review;
+#[cfg(feature = "portal-fixtures")]
+pub use portal_review::run_shared_fixture_qualification;
 mod classifier;
 mod clustering;
 mod duplicates;

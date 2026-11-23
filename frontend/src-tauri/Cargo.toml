@@ -1,6 +1,6 @@
 [package]
 name = "dreamcatcher"
-version = "1.9.8"
+version = "1.9.9"
 description = "DreamCatcher - Local AI Photo Triage Cockpit"
 authors = ["Kevin Hozak"]
 license = "MIT"
@@ -40,3 +40,7 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["full"] }
 percent-encoding = "2.3"
 rusqlite = { version = "0.32", features = ["bundled"] }
+[[example]]
+name = "portal_shared_fixture"
+path = "examples/portal_shared_fixture.rs"
+required-features = ["portal-fixtures"]

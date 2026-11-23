@@ -433,6 +433,129 @@ pub fn close_window(window: &tauri::Window, event: &tauri::WindowEvent) {
         window.state::<Reviews>().cancel(window.label(), None);
     }
 }
+#[cfg(feature = "portal-fixtures")]
+pub fn run_shared_fixture_qualification() -> Result<serde_json::Value, String> {
+    // Fail closed before constructing Reviews or consulting any registered
+    // production runtime. The existing strict fixture parser rejects unknown
+    // arguments and pins the isolated root, worker, shim and synthetic key.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if !args.iter().any(|arg| arg.to_str() == Some("--portal-shared-fixture-qualification"))
+        || !portal_host::portal_fixture_args_present()
+        || !portal_host::fixture_configured()
+    {
+        return Err("PORTAL_FIXTURE_ARGUMENTS_INVALID".into());
+    }
+
+    let generated_args = || PrepareArgs {
+        source: Source::Generated,
+        text: "Classify these generated colored shapes.".into(),
+        redact: true,
+    };
+
+    // Qualification mode must remain unable to dispatch, even with a valid
+    // synthetic preview and fixture host already available.
+    let disabled = Reviews::new(true);
+    let disabled_preview = disabled
+        .prepare("main", generated_args())
+        .map_err(|_| "PORTAL_FIXTURE_DISABLED_PREVIEW_FAILED")?;
+    if disabled_preview.can_send || !disabled_preview.can_confirm_offline {
+        return Err("PORTAL_FIXTURE_DISABLED_GATE_INVALID".into());
+    }
+    let disabled_code = disabled
+        .begin_send("main", &disabled_preview.session_id, &disabled_preview.fingerprint, || true)
+        .err()
+        .ok_or("PORTAL_FIXTURE_DISABLED_DISPATCH_ADMITTED")?;
+    if disabled_code != "IMAGE_CAPABILITY_UNQUALIFIED" {
+        return Err("PORTAL_FIXTURE_DISABLED_DISPATCH_WRONG_ERROR".into());
+    }
+
+    // A stale native review is consumed before the real launcher is entered;
+    // portal_host::launch must refuse it before SDK acquisition or broker IO.
+    let stale_state = Reviews::new(false);
+    let stale_preview = stale_state
+        .prepare("main", generated_args())
+        .map_err(|_| "PORTAL_FIXTURE_STALE_PREVIEW_FAILED")?;
+    if !stale_preview.can_send {
+        return Err("PORTAL_FIXTURE_RUNTIME_NOT_AVAILABLE".into());
+    }
+    let stale_flight = stale_state
+        .begin_send("main", &stale_preview.session_id, &stale_preview.fingerprint, || false)
+        .map_err(|_| "PORTAL_FIXTURE_STALE_SEND_NOT_ADMITTED")?;
+    let stale_receipt = stale_flight.execute(portal_host::launch);
+    if stale_receipt.code.as_deref() != Some("NATIVE_HOST_CANCELLED")
+        || stale_receipt.billing_state != "not_admitted"
+    {
+        return Err("PORTAL_FIXTURE_STALE_DISPATCH_NOT_BLOCKED".into());
+    }
+
+    // This explicit fixture action is the only positive send. It uses the
+    // consumer's generated-image preparation, one-use consent state, current
+    // guard and actual native SDK broker launch. No selected-media path exists.
+    let state = Reviews::new(false);
+    let preview = state
+        .prepare("main", generated_args())
+        .map_err(|_| "PORTAL_FIXTURE_POSITIVE_PREVIEW_FAILED")?;
+    if !preview.can_send || !preview.can_confirm_offline {
+        return Err("PORTAL_FIXTURE_POSITIVE_PREVIEW_NOT_ELIGIBLE".into());
+    }
+    let image_data = preview
+        .image
+        .as_deref()
+        .and_then(|image| image.split_once(','))
+        .map(|(_, payload)| STANDARD.decode(payload))
+        .transpose()
+        .map_err(|_| "PORTAL_FIXTURE_GENERATED_IMAGE_INVALID")?
+        .ok_or("PORTAL_FIXTURE_GENERATED_IMAGE_MISSING")?;
+    let image_sha256 = format!("{:x}", Sha256::digest(&image_data));
+    let flight = state
+        .begin_send("main", &preview.session_id, &preview.fingerprint, || true)
+        .map_err(|_| "PORTAL_FIXTURE_EXPLICIT_SEND_NOT_ADMITTED")?;
+    let receipt = flight.execute(portal_host::launch);
+    if receipt.contract != portal_host::CONTRACT
+        || receipt.operation != preview.session_id
+        || receipt.status != "settled"
+        || receipt.billing_state != "settled"
+        || receipt.cost_usd_micros.is_none()
+        || receipt.tokens.is_none()
+        || receipt.classification.is_none()
+    {
+        return Err("PORTAL_FIXTURE_NATIVE_RESULT_INVALID".into());
+    }
+    let second_use_blocked = state
+        .begin_send("main", &preview.session_id, &preview.fingerprint, || true)
+        .is_err();
+    if !second_use_blocked {
+        return Err("PORTAL_FIXTURE_REVIEW_REUSED".into());
+    }
+    let result_status = receipt.status.clone();
+    let billing_state = receipt.billing_state.clone();
+    let classification_sha256 = receipt
+        .classification
+        .as_ref()
+        .map(|value| format!("{:x}", Sha256::digest(value.as_bytes())));
+    Ok(serde_json::json!({
+        "schema": 1,
+        "kind": "dreamcatcher-headless-native-portal-fixture",
+        "status": "passed",
+        "source": "generated-32x32",
+        "redaction": true,
+        "image_sha256": image_sha256,
+        "qualification_dispatch_denied": true,
+        "stale_dispatch_denied_before_acquire": true,
+        "explicit_synthetic_send": true,
+        "single_use_enforced": second_use_blocked,
+        "result_status": result_status,
+        "billing_state": billing_state,
+        "cost_usd_micros": receipt.cost_usd_micros,
+        "tokens": receipt.tokens,
+        "classification_sha256": classification_sha256,
+        "external_provider_used": false,
+        "credentials_api_used": false,
+        "selected_media_read": false,
+        "window_owner_ui_exercised": false
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,7 +568,7 @@ mod tests {
     }
     #[test]
     fn exact_generated_preview_and_single_use() {
-        let s = Reviews::default();
+        let s = Reviews::new(true);
         let p = s.prepare("main", args(Source::Generated)).unwrap();
         let png = STANDARD
             .decode(p.image.as_ref().unwrap().split(',').nth(1).unwrap())
