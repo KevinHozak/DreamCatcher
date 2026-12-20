@@ -44,3 +44,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 name = "portal_shared_fixture"
 path = "examples/portal_shared_fixture.rs"
 required-features = ["portal-fixtures"]
+
+[profile.dev]
+debug = 0
+incremental = false
