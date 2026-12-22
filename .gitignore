@@ -28,3 +28,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 *.lnk
+
+# Local Fabrica issue allocator
+issues/.issue-ids.sqlite3*
