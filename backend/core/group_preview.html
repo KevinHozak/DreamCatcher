@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DreamCatcher · Group review</title>
+<style>
+body{background:#f4f2eb;color:#173e3a;font:16px/1.5 "Segoe UI";max-width:1080px;margin:4% auto;padding:14px}
+article,header{background:white;padding:20px;border-radius:16px;margin:14px 0}
+h1{font:40px Georgia;margin:0}small,summary{color:#456962}
+button,input{font:inherit;padding:7px;border:1px solid #91ada5;border-radius:7px}
+button{background:#164e49;color:white;cursor:pointer}
+a{display:inline-grid;margin:4px;font-size:12px;color:#305659}
+img{width:150px;height:120px;object-fit:contain;background:#eff3f4}
+summary{cursor:pointer}h3{margin:4px 0}p{margin:10px 0}
+</style>
+<small>DREAMCATCHER　/　TAIWAN　UTC+8</small><h1>Group review</h1>
+<header>Start a sequence each day, after 30 minutes or beyond 2 km from the first GPS fix.
+<p>Use a short event or place name. For a single photo, check nearby groups and reuse a matching name if it belongs. Undated photos stay separate.</p>
+<button id="combine">Combine matching dates and names</button> <button id="all">Show sequences</button>
+<p id="status"></p><strong id="count"></strong></header><main></main>
+<script>
+const groups=/*ROWS*/
+const statusLine=document.querySelector('#status')
+function storageKey(g){return 'dc-auto-v2:'+location.pathname+':'+g.files[0].url}
+function saved(){
+  statusLine.textContent='Names stay in this browser when storage is available. No files change.'
+  try{for(const g of groups)g.name=localStorage.getItem(storageKey(g))||g.name}
+  catch{statusLine.textContent='Storage unavailable. Edits last until reload.'}
+}
+function render(merge){
+  const bins=new Map()
+  groups.forEach((g,i)=>{
+    const key=merge && g.day!=='Undated' ? g.day+' '+g.name.trim().toLowerCase():i
+    if(!bins.has(key))bins.set(key,[])
+    bins.get(key).push(g)
+  })
+  const main=document.querySelector('main')
+  main.replaceChildren()
+  document.querySelector('#count').textContent=bins.size+' groups · '+groups.length+' sequences · '+groups.reduce((n,g)=>n+g.files.length,0)+' photos'
+  for(const set of bins.values()){
+    const card=document.createElement('article')
+    main.append(card)
+    const title=document.createElement('h3')
+    title.textContent='('+set[0].day+') '+set[0].name+' · '+set.reduce((n,g)=>n+g.files.length,0)+' photos'
+    card.append(title)
+    for(const g of set){
+      const row=document.createElement('p'),input=document.createElement('input')
+      input.value=g.name
+      input.setAttribute('aria-label','Short name')
+      input.onchange=()=>{
+        g.name=input.value.trim()||g.name
+        input.value=g.name
+        try{
+          localStorage.setItem(storageKey(g),g.name)
+          statusLine.textContent='Name saved in this browser.'
+        }catch{statusLine.textContent='Names could not be saved. Edits last until reload.'}
+        statusLine.textContent+=' Select Combine to refresh groups.'
+      }
+      row.append(input,'　'+g.reason+' · '+g.files.filter(f=>f.gps).length+'/'+g.files.length+' GPS'+(g.files.length===1?' · Review nearby groups':''))
+      const basis=document.createElement('small')
+      basis.textContent=g.basis
+      card.append(row,basis)
+      const strip=document.createElement('div'),more=document.createElement('details')
+      more.innerHTML='<summary>Remaining photos</summary>'
+      g.files.forEach((f,i)=>{
+        const link=document.createElement('a'),img=document.createElement('img')
+        img.loading='lazy'
+        img.src=f.url
+        link.href=f.url
+        link.target='_blank'
+        link.rel='noopener'
+        link.append(img,f.time+' '+f.source)
+        const n=g.files.length
+        const visible=n<=6||[0,Math.floor(n/2),n-1].includes(i)
+        const container=visible?strip:more
+        container.append(link)
+      })
+      card.append(strip)
+      if(g.files.length>6)card.append(more)
+    }
+  }
+}
+saved()
+document.querySelector('#combine').onclick=()=>render(true)
+document.querySelector('#all').onclick=()=>render(false)
+render(true)
+</script>
+<small>Place data · Taiwan Tourism Administration, Attractions (data.gov.tw/dataset/7777), Open Government Data License 1.0. GPS matches are approximate.</small>
